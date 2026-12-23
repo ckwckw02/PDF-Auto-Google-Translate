@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "PDF Auto Google Translate",
+  "version": "2.0.0",
+  "description": "Automatically opens Google Translate when text is selected in a PDF opened in Chrome.",
+  "minimum_chrome_version": "151",
+  "permissions": [
+    "scripting",
+    "webNavigation",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://mozilla.github.io/*"
+  ],
+  "mime_types_handler": {
+    "application/pdf": {
+      "handler_url": "viewer.html",
+      "can_embed": true
+    }
+  },
+  "action": {
+    "default_title": "PDF Auto Translate",
+    "default_popup": "popup.html"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'; frame-src https://mozilla.github.io"
+  }
+}

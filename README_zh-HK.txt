@@ -1,0 +1,42 @@
+PDF Auto Google Translate 2.0
+============================
+
+功能
+----
+* Chrome 打開 PDF 時，自動使用 PDF.js 閱讀器顯示。
+* 在 PDF 文字上雙擊（選取單字），或拖曳選取一段文字。
+* 放開滑鼠後，自動開啟 Google 翻譯彈出視窗。
+* 預設翻譯成繁體中文；可按工具列擴充功能圖示切換簡體中文或暫停自動彈窗。
+* 同一個翻譯視窗會重用，不會每次選字都不斷新增視窗。
+* 不需要 Python、Node.js、localhost 或其他本機 backend。
+
+系統要求
+--------
+* Chrome 151 或以上版本（此擴充功能使用 Chrome 新增的 MIME handler API）。
+* 可連接 https://mozilla.github.io/ 及 https://translate.google.com/。
+
+安裝
+----
+1. 解壓 ZIP 檔。
+2. 在 Chrome 開啟 chrome://extensions/。
+3. 開啟右上角「Developer mode／開發人員模式」。
+4. 按「Load unpacked／載入未封裝項目」。
+5. 選擇包含 manifest.json 的 pdf_auto_translate_extension 資料夾。
+6. 關閉已開啟的 PDF，再重新打開 PDF 測試。
+
+注意
+----
+1. 此版本以 Chrome 151+ 的 mime_types_handler 接管 application/pdf。若有多個 PDF handler，Chrome 會使用最近安裝的 handler；如有其他 PDF Viewer 擴充功能，請確保本擴充功能較後安裝/啟用。
+2. PDF.js viewer 由 Mozilla 官方 GitHub Pages 提供，因此第一次及每次開啟 PDF 時都需要網絡連線下載 viewer 程式。PDF 檔案由本擴充功能在瀏覽器內讀取，再交給 PDF.js 在瀏覽器記憶體中處理；本擴充功能沒有將 PDF 上傳到伺服器的程式碼。由於 PDF.js 執行環境由遠端頁面提供，對高度敏感文件請先評估是否接受這種方式。
+3. 如無法載入 PDF.js，擴充功能會嘗試交回 Chrome 原生 PDF Viewer。
+4. 如要停用，前往 chrome://extensions/ 暫時關閉本擴充功能；Chrome 會改用下一個已註冊的 PDF handler。
+5. 本版本尚未在你的實際 Chrome 環境進行端到端測試。已完成 manifest JSON 及 JavaScript 語法檢查。
+
+技術
+----
+* Chrome Manifest V3
+* chrome.mimeHandler.getStreamInfo()
+* chrome.webNavigation.getAllFrames()
+* chrome.scripting.executeScript() (MAIN world)
+* Mozilla PDF.js viewer
+* Google Translate popup window
