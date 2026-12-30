@@ -23,12 +23,12 @@
   <fieldset>
     <legend>選取文字時</legend>
     <div class="row">
-      <input type="radio" id="mode-bubble" name="mode" value="bubble">
-      <label for="mode-bubble">顯示內聯翻譯氣球<small>喺選文下方即時顯示翻譯 / 詞性 / 釋義，同 Google 翻譯插件一樣</small></label>
+      <input type="radio" id="mode-plugin" name="mode" value="plugin">
+      <label for="mode-plugin">用 Google 翻譯插件（推薦）<small>本擴充功能完全唔介入，用返官方 Google Translate 擴充功能原生嘅氣球／視窗</small></label>
     </div>
     <div class="row">
-      <input type="radio" id="mode-plugin" name="mode" value="plugin">
-      <label for="mode-plugin">用 Google 翻譯插件<small>本擴充功能唔再介入，交返俾 Google Translate 官方擴充功能嘅氣球</small></label>
+      <input type="radio" id="mode-bubble" name="mode" value="bubble">
+      <label for="mode-bubble">顯示本擴充功能內聯氣球<small>自己嘅翻譯氣球；會同官方插件氣球同時出現（變成兩個氣球）。想淨係用官方嗰個，就揀上面那個</small></label>
     </div>
     <div class="row">
       <input type="radio" id="mode-window" name="mode" value="window">
@@ -39,6 +39,8 @@
       <label for="mode-off">冇動作<small>完全唔自動翻譯</small></label>
     </div>
   </fieldset>
+
+  <p id="plugin-hint" class="hint" hidden>呢個模式本擴充功能唔會顯示自己嘅氣球，翻譯介面由 Google 翻譯插件負責。如果選咗文字乜都冇出現，即係該插件未喺呢頁運作（check chrome://extensions → Details → Site access）。</p>
 
   <label for="language">翻譯目標</label>
   <select id="language">

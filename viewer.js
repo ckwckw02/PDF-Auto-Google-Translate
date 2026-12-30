@@ -57,19 +57,22 @@ function sleep(ms) {
 
 async function getSettings() {
   const stored = await chrome.storage.sync.get({
-    mode: "bubble",
+    mode: "plugin",
     targetLanguage: "zh-TW",
     autoEnabled: true
   });
   return { ...stored, mode: normalizeMode(stored) };
 }
 
-// Older builds only had the "autoEnabled" checkbox: unticked meant "do nothing",
-// which maps to letting the Google Translate extension handle the selection.
+// Default is "plugin": the Google Translate extension's own bubble already runs
+// inside the embedded PDF.js frame, so this extension stays out of the way and
+// the user does not end up with two bubbles on one selection. Older builds only
+// had the "autoEnabled" checkbox; that legacy value no longer picks a mode,
+// otherwise upgrading would re-enable a second bubble on its own.
 function normalizeMode(stored) {
   const modes = ["bubble", "plugin", "window", "off"];
   if (modes.includes(stored.mode)) return stored.mode;
-  return stored.autoEnabled === false ? "plugin" : "bubble";
+  return "plugin";
 }
 
 async function findPdfJsFrame(tabId) {
@@ -372,6 +375,31 @@ if (chrome.tabs.onRemoved) {
 
 /* ------------------------------ messaging ------------------------------- */
 
+// The selection listener lives inside the frame (bubble.js). Only install it for
+// modes that need it, so "use the Google Translate extension" really leaves the
+// page alone and cannot leave a second bubble behind.
+const MODES_NEEDING_INJECTION = new Set(["bubble", "window"]);
+let bubbleTarget = null;
+let bubbleInstalled = false;
+
+async function ensureBubbleInstalled(mode) {
+  if (bubbleInstalled || !bubbleTarget || !MODES_NEEDING_INJECTION.has(mode)) return;
+  try {
+    await installBubble(bubbleTarget.tabId, bubbleTarget.frameId);
+    bubbleInstalled = true;
+  } catch (error) {
+    console.error("Injecting the translate bubble failed:", error);
+  }
+}
+
+if (chrome.storage.onChanged) {
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== "sync") return;
+    const mode = changes.mode && changes.mode.newValue;
+    if (mode) ensureBubbleInstalled(mode).catch(() => {});
+  });
+}
+
 window.addEventListener("message", event => {
   if (event.source !== frame.contentWindow || event.origin !== PDF_FRAME_ORIGIN) return;
   const data = event.data;
@@ -420,7 +448,9 @@ async function start() {
     setStatus("正在準備 PDF 翻譯…", "請稍候；完成後喺 PDF 文字上雙擊或拖曳選取。");
     const frameId = await findPdfJsFrame(streamInfo.tabId);
     await injectPdf(streamInfo.tabId, frameId, pdfBytes, getDisplayName(streamInfo.originalUrl));
-    await installBubble(streamInfo.tabId, frameId);
+    bubbleTarget = { tabId: streamInfo.tabId, frameId };
+    const settings = await getSettings();
+    await ensureBubbleInstalled(settings.mode);
     document.body.classList.add("ready");
   } catch (error) {
     console.error(error);
