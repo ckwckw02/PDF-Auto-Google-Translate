@@ -34,6 +34,15 @@ for (const input of modeInputs) {
   });
 }
 
+// Extension popups cannot open links themselves; hand the URL to a new tab.
+const installLink = document.getElementById("install-gt");
+if (installLink) {
+  installLink.addEventListener("click", event => {
+    event.preventDefault();
+    chrome.tabs.create({ url: installLink.href });
+  });
+}
+
 language.addEventListener("change", () => {
   chrome.storage.sync.set({ targetLanguage: language.value });
 });

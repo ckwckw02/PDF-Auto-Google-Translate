@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "PDF Auto Google Translate",
-  "version": "2.1.1",
-  "description": "Select text in a Chrome-opened PDF and translate it inline with a Google Translate bubble.",
+  "version": "2.1.2",
+  "description": "將 Chrome 嘅 PDF 改用 PDF.js 開啟，令 Google 翻譯擴充功能可以在 PDF 上面出翻譯氣球。",
   "minimum_chrome_version": "151",
   "permissions": [
     "scripting",
