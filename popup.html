@@ -5,22 +5,50 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>PDF Auto Translate</title>
   <style>
-    body { width: 270px; margin: 0; padding: 16px; font: 14px Arial, "Microsoft JhengHei", sans-serif; color: #202124; }
-    h1 { margin: 0 0 14px; font-size: 16px; }
-    label { display: flex; align-items: center; gap: 8px; margin: 12px 0; }
+    body { width: 290px; margin: 0; padding: 16px; font: 14px Arial, "Microsoft JhengHei", sans-serif; color: #202124; }
+    h1 { margin: 0 0 12px; font-size: 16px; }
+    fieldset { margin: 0 0 12px; padding: 0; border: 0; }
+    legend { margin-bottom: 4px; color: #5f6368; font-size: 12px; }
+    .row { display: flex; align-items: flex-start; gap: 8px; padding: 4px 0; }
+    .row input { margin-top: 3px; }
+    .row label { flex: 1 1 auto; cursor: pointer; }
+    .row small { display: block; margin-top: 1px; color: #70757a; font-size: 11px; line-height: 1.4; }
     select { width: 100%; padding: 8px; border: 1px solid #dadce0; border-radius: 8px; background: white; }
-    .hint { margin-top: 12px; color: #5f6368; font-size: 12px; line-height: 1.5; }
+    .hint { margin-top: 10px; color: #5f6368; font-size: 12px; line-height: 1.5; }
   </style>
 </head>
 <body>
   <h1>PDF 自動翻譯</h1>
-  <label><input id="enabled" type="checkbox"> 選取文字時自動彈窗</label>
+
+  <fieldset>
+    <legend>選取文字時</legend>
+    <div class="row">
+      <input type="radio" id="mode-bubble" name="mode" value="bubble">
+      <label for="mode-bubble">顯示內聯翻譯氣球<small>喺選文下方即時顯示翻譯 / 詞性 / 釋義，同 Google 翻譯插件一樣</small></label>
+    </div>
+    <div class="row">
+      <input type="radio" id="mode-plugin" name="mode" value="plugin">
+      <label for="mode-plugin">用 Google 翻譯插件<small>本擴充功能唔再介入，交返俾 Google Translate 官方擴充功能嘅氣球</small></label>
+    </div>
+    <div class="row">
+      <input type="radio" id="mode-window" name="mode" value="window">
+      <label for="mode-window">開獨立 Google 翻譯視窗<small>喺另一個細視窗顯示完整 Google 翻譯頁面</small></label>
+    </div>
+    <div class="row">
+      <input type="radio" id="mode-off" name="mode" value="off">
+      <label for="mode-off">冇動作<small>完全唔自動翻譯</small></label>
+    </div>
+  </fieldset>
+
   <label for="language">翻譯目標</label>
   <select id="language">
     <option value="zh-TW">繁體中文</option>
     <option value="zh-CN">简体中文</option>
+    <option value="en">English</option>
+    <option value="ja">日本語</option>
   </select>
-  <p class="hint">在 PDF 文字上雙擊或拖曳選取，放開滑鼠後會自動開啟 Google 翻譯。</p>
+
+  <p class="hint">喺 PDF 文字上雙擊（單字）或拖曳（段落），放開滑鼠即譯。氣球入面可以用「複製」或開完整 Google 翻譯頁面。</p>
   <script src="popup.js"></script>
 </body>
 </html>

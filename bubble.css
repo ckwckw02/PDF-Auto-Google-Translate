@@ -1,0 +1,138 @@
+/*
+ * Inline translate bubble (injected into the PDF.js frame with
+ * chrome.scripting.insertCSS). insertCSS uses the CSS agent's author style, so
+ * it is not blocked by the remote viewer page's CSP.
+ *
+ * Visual target: the Google Translate extension's selection bubble
+ * (source word + phonetic, translation, part of speech + means, definitions).
+ */
+#pdfgt-root {
+  position: fixed;
+  z-index: 2147483647;
+  max-width: 380px;
+  min-width: 220px;
+  color: #202124;
+  font-family: "Segoe UI", Roboto, Arial, "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: left;
+  direction: ltr;
+}
+#pdfgt-root.pdfgt-hidden { display: none; }
+#pdfgt-root * { box-sizing: border-box; }
+
+#pdfgt-root .pdfgt-card {
+  padding: 10px 12px 8px;
+  background: #ffffff;
+  border: 1px solid #dadce0;
+  border-radius: 10px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+}
+
+#pdfgt-root .pdfgt-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+#pdfgt-root .pdfgt-src {
+  font-size: 15px;
+  font-weight: 600;
+  color: #1a0dab;
+  word-break: break-word;
+}
+#pdfgt-root .pdfgt-roman {
+  color: #70757a;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+#pdfgt-root .pdfgt-tr {
+  padding: 6px 0 4px;
+  border-top: 1px solid #f1f3f4;
+  word-break: break-word;
+}
+#pdfgt-root .pdfgt-tr-text {
+  font-size: 15px;
+  font-weight: 600;
+  color: #202124;
+}
+#pdfgt-root .pdfgt-tr-roman {
+  display: block;
+  margin-top: 2px;
+  color: #70757a;
+  font-size: 12px;
+}
+
+#pdfgt-root .pdfgt-section { margin-top: 6px; }
+#pdfgt-root .pdfgt-section-title {
+  margin-bottom: 2px;
+  color: #70757a;
+  font-size: 11px;
+  letter-spacing: .02em;
+  text-transform: uppercase;
+}
+#pdfgt-root .pdfgt-row {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 2px 0;
+}
+#pdfgt-root .pdfgt-pos {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  color: #188038;
+  background: #e6f4ea;
+  border-radius: 8px;
+  font-size: 11px;
+  font-style: italic;
+}
+#pdfgt-root .pdfgt-means { color: #202124; word-break: break-word; }
+#pdfgt-root .pdfgt-defs { color: #3c4043; word-break: break-word; }
+#pdfgt-root .pdfgt-defs .pdfgt-def { display: block; padding: 1px 0; }
+
+#pdfgt-root .pdfgt-error {
+  padding: 4px 0;
+  color: #b3261e;
+  word-break: break-word;
+}
+
+#pdfgt-root .pdfgt-foot {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid #f1f3f4;
+}
+#pdfgt-root .pdfgt-btn {
+  padding: 3px 10px;
+  color: #1a73e8;
+  background: #fff;
+  border: 1px solid #dadce0;
+  border-radius: 14px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+#pdfgt-root .pdfgt-btn:hover { background: #f1f6fe; border-color: #c6dafc; }
+#pdfgt-root .pdfgt-spacer { flex: 1 1 auto; }
+#pdfgt-root .pdfgt-close { color: #5f6368; }
+
+#pdfgt-root .pdfgt-loading {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: #5f6368;
+}
+#pdfgt-root .pdfgt-spinner {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+  border: 2px solid #e8eaed;
+  border-top-color: #1a73e8;
+  border-radius: 50%;
+  animation: pdfgt-spin .8s linear infinite;
+}
+@keyframes pdfgt-spin { to { transform: rotate(360deg); } }

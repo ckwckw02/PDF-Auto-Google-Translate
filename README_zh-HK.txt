@@ -1,14 +1,34 @@
-PDF Auto Google Translate 2.0
+PDF Auto Google Translate 2.1
 ============================
 
 功能
 ----
 * Chrome 打開 PDF 時，自動使用 PDF.js 閱讀器顯示。
-* 在 PDF 文字上雙擊（選取單字），或拖曳選取一段文字。
-* 放開滑鼠後，自動開啟 Google 翻譯彈出視窗。
-* 預設翻譯成繁體中文；可按工具列擴充功能圖示切換簡體中文或暫停自動彈窗。
-* 同一個翻譯視窗會重用，不會每次選字都不斷新增視窗。
-* 不需要 Python、Node.js、localhost 或其他本機 backend。
+* 喺 PDF 文字上雙擊（選取單字），或拖曳選取一段文字。
+* 放開滑鼠後，喺 PDF 上面即刻顯示「翻譯氣球」——同 Google 翻譯插件喺一般網頁
+  顯示嘅氣球一樣：單字、音標、翻譯（粵拼／拼音）、詞性、詞彙、英文解釋。
+* 氣球入面有「複製」同「Google 翻譯」（開完整頁面）按鈕；Esc 或者撳任何其他位置關閉。
+* 工具列彈窗可揀四種模式：
+    - 顯示內聯翻譯氣球（預設，推薦）
+    - 用 Google 翻譯插件（本擴充功能唔再介入，用返官方 Google Translate 擴充功能
+      自己嘅氣球；需自行喺 Chrome Web Store 安裝佢）
+    - 開獨立 Google 翻譯視窗（v2.0 嘅做法）
+    - 冇動作
+* 翻譯目標可揀繁體中文／简体中文／English／日本語。
+* 唔需要 Python、Node.js、localhost 或者其他本機 backend。
+
+技術要點（v2.1）
+----------------
+* 氣球係由 extension 注入 PDF.js 幀（frame）內渲染，唔再開多一個視窗：
+    - viewer.js 用 chrome.scripting.executeScript(world:"MAIN") 注入 bubble.js
+      + 用 chrome.scripting.insertCSS 注入 bubble.css（作者樣式，唔會俾遠端頁面
+        嘅 Content-Security-Policy 阻擋）。
+    - bubble.js 只負責渲染同偵測選取；翻譯 API 由 extension 頁面（viewer.js）
+      呼叫，避開頁面目源嘅 CORS 限制。
+* 翻譯 API：translate.googleapis.com/translate_a/single（client=dict-chrome-ex，
+  即 Google 翻譯官方擴充功能用了同一個 endpoint；失敗會落返 client=gtx）。
+  host_permissions 已加 https://translate.googleapis.com/*。
+* 舊版（2.0.x）「自動彈窗」選項會自動對應返：剔咗＝內聯氣球，冇剔＝用插件模式。
 
 系統要求
 --------
@@ -44,7 +64,8 @@ PDF Auto Google Translate 2.0
 * Chrome Manifest V3
 * chrome.mimeHandler.getStreamInfo()
 * chrome.webNavigation.getAllFrames()
-* chrome.scripting.executeScript() (MAIN world)
-* chrome.windows.create() + chrome.tabs.query({windowId})
+* chrome.scripting.executeScript() (MAIN world) + chrome.scripting.insertCSS()
+* chrome.windows.create() + chrome.tabs.query({windowId})（只用喺「獨立視窗」模式）
 * Mozilla PDF.js viewer
-* Google Translate popup window
+* translate.googleapis.com translate_a/single（client=dict-chrome-ex）
+* 內聯翻譯氣球（bubble.js / bubble.css）／ Google Translate popup window

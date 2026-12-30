@@ -1,14 +1,24 @@
 const PDFJS_VIEWER_URL = "https://mozilla.github.io/pdf.js/web/viewer.html?file=";
 const PDFJS_VIEWER_PREFIX = "https://mozilla.github.io/pdf.js/web/viewer.html";
-const MESSAGE_SOURCE = "pdf-auto-google-translate-v2";
+const PDF_FRAME_ORIGIN = "https://mozilla.github.io";
+const MESSAGE_SOURCE = "pdf-auto-google-translate-v3";
+const GT_API_URL = "https://translate.googleapis.com/translate_a/single";
+const GT_PAGE_URL = "https://translate.google.com/";
+// dict-chrome-ex is the endpoint used by the Google Translate extension itself;
+// gtx is the classic web endpoint, kept as a fallback.
+const GT_CLIENTS = ["dict-chrome-ex", "gtx"];
 
 const frame = document.getElementById("pdfjs");
 const statusBox = document.getElementById("status");
+
 let translateWindowId = null;
 let translateTabId = null;
-let lastOpenedText = "";
-let lastOpenedAt = 0;
+let lastWindowedText = "";
+let lastWindowedAt = 0;
+let lastRequestedText = "";
+let lastRequestedAt = 0;
 let streamInfo = null;
+let channelNonce = "";
 
 function setStatus(title, detail, isError = false) {
   statusBox.classList.toggle("error", isError);
@@ -45,6 +55,23 @@ function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+async function getSettings() {
+  const stored = await chrome.storage.sync.get({
+    mode: "bubble",
+    targetLanguage: "zh-TW",
+    autoEnabled: true
+  });
+  return { ...stored, mode: normalizeMode(stored) };
+}
+
+// Older builds only had the "autoEnabled" checkbox: unticked meant "do nothing",
+// which maps to letting the Google Translate extension handle the selection.
+function normalizeMode(stored) {
+  const modes = ["bubble", "plugin", "window", "off"];
+  if (modes.includes(stored.mode)) return stored.mode;
+  return stored.autoEnabled === false ? "plugin" : "bubble";
+}
+
 async function findPdfJsFrame(tabId) {
   const deadline = Date.now() + 30000;
   while (Date.now() < deadline) {
@@ -56,13 +83,15 @@ async function findPdfJsFrame(tabId) {
   throw new Error("無法連接 PDF.js 閱讀器。請確認可連接 mozilla.github.io。");
 }
 
-async function injectPdfAndSelectionListener(tabId, frameId, bytes, filename, nonce) {
+// Open the PDF inside the (already loaded) remote PDF.js viewer. The selection
+// listener and bubble live in bubble.js, injected separately.
+async function injectPdf(tabId, frameId, bytes, filename) {
   const base64 = encodeBase64(new Uint8Array(bytes));
 
   const results = await chrome.scripting.executeScript({
     target: { tabId, frameIds: [frameId] },
     world: "MAIN",
-    func: async (encodedPdf, documentName, channelNonce, messageSource) => {
+    func: async (encodedPdf, documentName) => {
       const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
       const start = Date.now();
       while ((!window.PDFViewerApplication || !window.PDFViewerApplication.initializedPromise) && Date.now() - start < 30000) {
@@ -84,48 +113,9 @@ async function injectPdfAndSelectionListener(tabId, frameId, bytes, filename, no
       }
 
       await app.open({ data: pdfData, originalUrl: documentName });
-
-      if (!window.__pdfAutoTranslateSelectionInstalled) {
-        window.__pdfAutoTranslateSelectionInstalled = true;
-        let timer = null;
-        let lastText = "";
-
-        const selectedTextIsInPdfLayer = selection => {
-          if (!selection || selection.rangeCount === 0) return false;
-          const range = selection.getRangeAt(0);
-          let node = range.startContainer;
-          if (node && node.nodeType !== Node.ELEMENT_NODE) node = node.parentElement;
-          return !!(node && node.closest && node.closest(".textLayer"));
-        };
-
-        const scheduleSelectionCheck = () => {
-          clearTimeout(timer);
-          timer = setTimeout(() => {
-            const selection = window.getSelection();
-            const text = selection ? selection.toString().trim() : "";
-            if (!text) {
-              lastText = "";
-              return;
-            }
-            if (text === lastText || !selectedTextIsInPdfLayer(selection)) return;
-            lastText = text;
-            window.parent.postMessage({
-              source: messageSource,
-              nonce: channelNonce,
-              type: "pdf-text-selected",
-              text
-            }, "*");
-          }, 380);
-        };
-
-        document.addEventListener("selectionchange", scheduleSelectionCheck, true);
-        document.addEventListener("mouseup", scheduleSelectionCheck, true);
-        document.addEventListener("keyup", scheduleSelectionCheck, true);
-      }
-
       return { ok: true, pages: app.pagesCount || null };
     },
-    args: [base64, filename, nonce, MESSAGE_SOURCE]
+    args: [base64, filename]
   });
 
   if (!results || !results[0] || !results[0].result || !results[0].result.ok) {
@@ -133,8 +123,172 @@ async function injectPdfAndSelectionListener(tabId, frameId, bytes, filename, no
   }
 }
 
+async function installBubble(tabId, frameId) {
+  // Hand the injection channel config to the page first, then the bubble code.
+  await chrome.scripting.executeScript({
+    target: { tabId, frameIds: [frameId] },
+    world: "MAIN",
+    func: (nonce, messageSource) => {
+      window.__pdfGtConfig = { nonce, source: messageSource };
+    },
+    args: [channelNonce, MESSAGE_SOURCE]
+  });
+  await chrome.scripting.executeScript({
+    target: { tabId, frameIds: [frameId] },
+    world: "MAIN",
+    files: ["bubble.js"]
+  });
+  // Author style via the CSS agent: not subject to the viewer page's CSP.
+  await chrome.scripting.insertCSS({
+    target: { tabId, frameIds: [frameId] },
+    files: ["bubble.css"]
+  });
+}
+
+function postToFrame(message) {
+  if (!frame.contentWindow) return;
+  frame.contentWindow.postMessage(
+    { ...message, source: MESSAGE_SOURCE, nonce: channelNonce },
+    PDF_FRAME_ORIGIN
+  );
+}
+
+/* ------------------------- Google Translate API ------------------------- */
+
+function stringOr(value, fallback = "") {
+  return typeof value === "string" ? value : fallback;
+}
+
+function parseTranslatePayload(raw, requestedText) {
+  if (!Array.isArray(raw)) throw new Error("翻譯 API 回應格式異常。");
+
+  // translate_a/single layout (verified against live responses):
+  //   raw[0]  per-chunk entries: [translated, original, ...], plus separate
+  //           romanisation entries shaped [null, null, targetRoman, sourceRoman?]
+  //   raw[1]  dictionary: [pos, [means…], [[mean, [src]]], original, count]
+  //   raw[2]  detected source language
+  //   raw[12] monolingual definitions: [pos, [[text, id], …], original, count]
+  const translatedParts = [];
+  const sourceParts = [];
+  const targetRomans = [];
+  const sourceRomans = [];
+
+  for (const entry of Array.isArray(raw[0]) ? raw[0] : []) {
+    if (!Array.isArray(entry)) continue;
+    if (typeof entry[0] === "string" && entry[0]) translatedParts.push(entry[0]);
+    if (typeof entry[1] === "string" && entry[1]) sourceParts.push(entry[1]);
+    if (typeof entry[2] === "string" && entry[2]) targetRomans.push(entry[2]);
+    if (typeof entry[3] === "string" && entry[3]) sourceRomans.push(entry[3]);
+  }
+
+  const translated = translatedParts.join("").trim();
+  const sourceText = sourceParts.join("").trim() || requestedText;
+  const targetRoman = targetRomans.join(" ").trim();
+  const sourceRoman = sourceRomans.join(" ").trim();
+
+  const dictionary = (Array.isArray(raw[1]) ? raw[1] : [])
+    .map(entry => (Array.isArray(entry)
+      ? { pos: stringOr(entry[0]), means: (Array.isArray(entry[1]) ? entry[1] : []).filter(mean => typeof mean === "string") }
+      : null))
+    .filter(Boolean)
+    .filter(entry => entry.means.length);
+
+  const definitions = (Array.isArray(raw[12]) ? raw[12] : [])
+    .map(entry => (Array.isArray(entry)
+      ? {
+          pos: stringOr(entry[0]),
+          definitions: (Array.isArray(entry[1]) ? entry[1] : [])
+            .map(item => (Array.isArray(item) ? stringOr(item[0]) : ""))
+            .filter(Boolean)
+        }
+      : null))
+    .filter(Boolean)
+    .filter(entry => entry.definitions.length);
+
+  if (!translated && !dictionary.length) throw new Error("Google 翻譯沒有回應內容。");
+
+  return {
+    text: requestedText,
+    sourceText: sourceText || requestedText,
+    translated: translated || dictionary.map(entry => entry.means.join("、")).join("；"),
+    sourceLang: stringOr(raw[2]),
+    sourceRoman,
+    targetRoman,
+    dictionary,
+    definitions
+  };
+}
+
+async function requestTranslate(text, targetLanguage, client) {
+  const params = new URLSearchParams([
+    ["client", client],
+    ["sl", "auto"],
+    ["tl", targetLanguage],
+    ["dt", "t"],
+    ["dt", "bd"],
+    ["dt", "md"],
+    ["dt", "rm"],
+    ["ie", "UTF-8"],
+    ["oe", "UTF-8"],
+    ["q", text.slice(0, 5000)]
+  ]);
+  const response = await fetch(`${GT_API_URL}?${params.toString()}`, { credentials: "omit", cache: "no-store" });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const contentType = response.headers.get("content-type") || "";
+  if (!contentType.includes("json")) {
+    throw new Error("Google 暫時限制咗翻譯請求（回應唔係 JSON）。");
+  }
+  return parseTranslatePayload(await response.json(), text);
+}
+
+async function translateText(text, targetLanguage) {
+  let lastError = null;
+  for (const client of GT_CLIENTS) {
+    try {
+      return await requestTranslate(text, targetLanguage, client);
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError || new Error("翻譯請求失敗。");
+}
+
+/* ------------------------------ bubble mode ----------------------------- */
+
+async function handleSelection(text, rect) {
+  const settings = await getSettings();
+  const cleanText = String(text || "").trim();
+  if (!cleanText) return;
+
+  if (settings.mode === "bubble") {
+    const now = Date.now();
+    if (cleanText === lastRequestedText && now - lastRequestedAt < 400) return;
+    lastRequestedText = cleanText;
+    lastRequestedAt = now;
+    postToFrame({ type: "pdf-translate-pending", text: cleanText, rect });
+    try {
+      const payload = await translateText(cleanText, settings.targetLanguage);
+      postToFrame({ type: "pdf-translate-result", text: cleanText, rect, payload });
+    } catch (error) {
+      postToFrame({
+        type: "pdf-translate-error",
+        text: cleanText,
+        rect,
+        message: `翻譯失敗：${error && error.message ? error.message : error}（可選「Google 翻譯」開完整頁面）`
+      });
+    }
+    return;
+  }
+
+  if (settings.mode === "window") {
+    await openTranslateWindow(cleanText, settings.targetLanguage);
+  }
+  // mode "plugin": do nothing and let the Google Translate extension's own
+  // bubble handle the selection. mode "off": ignore completely.
+}
+
 function makeTranslateUrl(text, language) {
-  const url = new URL("https://translate.google.com/");
+  const url = new URL(GT_PAGE_URL);
   url.searchParams.set("sl", "auto");
   url.searchParams.set("tl", language || "zh-TW");
   url.searchParams.set("text", text.slice(0, 5000));
@@ -142,39 +296,16 @@ function makeTranslateUrl(text, language) {
   return url.toString();
 }
 
-async function resolveCreatedTabId(popup) {
-  // Chrome's windows.create() returns the window with its tabs already filled
-  // in; `populate: true` is NOT a valid createData key (only windows.get() /
-  // getAll() / getCurrent() accept it) and Chrome rejects the whole call with
-  // "Unexpected property: 'populate'". Keep a query-based fallback anyway so a
-  // missing tabs array can never lead to a fresh popup window on every select.
-  const firstTab = popup && popup.tabs ? popup.tabs[0] : null;
-  if (firstTab && typeof firstTab.id === "number") return firstTab.id;
-
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    const tabs = await chrome.tabs.query({ windowId: popup.id });
-    if (tabs && tabs.length) return tabs[0].id;
-    await sleep(50);
-  }
-  return null;
-}
-
-async function openTranslatePopup(text) {
-  const settings = await chrome.storage.sync.get({
-    autoEnabled: true,
-    targetLanguage: "zh-TW"
-  });
-  if (!settings.autoEnabled) return;
-
+async function openTranslateWindow(text, language) {
   const cleanText = String(text || "").trim();
   if (!cleanText) return;
 
   const now = Date.now();
-  if (cleanText === lastOpenedText && now - lastOpenedAt < 1200) return;
-  lastOpenedText = cleanText;
-  lastOpenedAt = now;
+  if (cleanText === lastWindowedText && now - lastWindowedAt < 1200) return;
+  lastWindowedText = cleanText;
+  lastWindowedAt = now;
 
-  const url = makeTranslateUrl(cleanText, settings.targetLanguage);
+  const url = makeTranslateUrl(cleanText, language);
 
   if (translateWindowId !== null && translateTabId !== null) {
     try {
@@ -206,6 +337,23 @@ async function openTranslatePopup(text) {
   }
 }
 
+async function resolveCreatedTabId(popup) {
+  // Chrome's windows.create() returns the window with its tabs already filled
+  // in; `populate: true` is NOT a valid createData key (only windows.get() /
+  // getAll() / getCurrent() accept it) and Chrome rejects the whole call with
+  // "Unexpected property: 'populate'". Keep a query-based fallback anyway so a
+  // missing tabs array can never lead to a fresh popup window on every select.
+  const firstTab = popup && popup.tabs ? popup.tabs[0] : null;
+  if (firstTab && typeof firstTab.id === "number") return firstTab.id;
+
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const tabs = await chrome.tabs.query({ windowId: popup.id });
+    if (tabs && tabs.length) return tabs[0].id;
+    await sleep(50);
+  }
+  return null;
+}
+
 // If the user closes the translate window (or its tab), forget about it so the
 // next selection creates a new one instead of updating a dead tab.
 if (chrome.windows.onRemoved) {
@@ -222,13 +370,25 @@ if (chrome.tabs.onRemoved) {
   });
 }
 
+/* ------------------------------ messaging ------------------------------- */
+
 window.addEventListener("message", event => {
-  if (event.source !== frame.contentWindow || event.origin !== "https://mozilla.github.io") return;
+  if (event.source !== frame.contentWindow || event.origin !== PDF_FRAME_ORIGIN) return;
   const data = event.data;
-  if (!data || data.source !== MESSAGE_SOURCE || data.type !== "pdf-text-selected") return;
-  if (typeof data.text !== "string") return;
-  openTranslatePopup(data.text).catch(error => console.error("Translate popup error:", error));
+  if (!data || data.source !== MESSAGE_SOURCE || data.nonce !== channelNonce) return;
+
+  if (data.type === "pdf-text-selected" && typeof data.text === "string") {
+    handleSelection(data.text, data.rect).catch(error => console.error("Translate bubble error:", error));
+    return;
+  }
+  if (data.type === "pdf-open-external" && typeof data.text === "string" && data.text.trim()) {
+    getSettings()
+      .then(settings => chrome.tabs.create({ url: makeTranslateUrl(data.text.trim(), settings.targetLanguage), active: true }))
+      .catch(error => console.error("Open Google Translate page failed:", error));
+  }
 });
+
+/* -------------------------------- start --------------------------------- */
 
 async function start() {
   try {
@@ -245,7 +405,7 @@ async function start() {
     if (!pdfBytes.byteLength) throw new Error("PDF 檔案是空的。");
 
     document.title = getDisplayName(streamInfo.originalUrl);
-    const nonce = crypto.randomUUID();
+    channelNonce = crypto.randomUUID();
 
     const frameLoaded = new Promise((resolve, reject) => {
       const timeout = setTimeout(() => reject(new Error("PDF.js 載入逾時。")), 30000);
@@ -257,15 +417,10 @@ async function start() {
     frame.src = PDFJS_VIEWER_URL;
     await frameLoaded;
 
-    setStatus("正在準備 PDF 文字層…", "請稍候，完成後即可雙擊或拖曳選取文字。 ");
+    setStatus("正在準備 PDF 翻譯…", "請稍候；完成後喺 PDF 文字上雙擊或拖曳選取。");
     const frameId = await findPdfJsFrame(streamInfo.tabId);
-    await injectPdfAndSelectionListener(
-      streamInfo.tabId,
-      frameId,
-      pdfBytes,
-      getDisplayName(streamInfo.originalUrl),
-      nonce
-    );
+    await injectPdf(streamInfo.tabId, frameId, pdfBytes, getDisplayName(streamInfo.originalUrl));
+    await installBubble(streamInfo.tabId, frameId);
     document.body.classList.add("ready");
   } catch (error) {
     console.error(error);

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "PDF Auto Google Translate",
-  "version": "2.0.1",
-  "description": "Automatically opens Google Translate when text is selected in a PDF opened in Chrome.",
+  "version": "2.1.0",
+  "description": "Select text in a Chrome-opened PDF and translate it inline with a Google Translate bubble.",
   "minimum_chrome_version": "151",
   "permissions": [
     "scripting",
@@ -10,7 +10,8 @@
     "storage"
   ],
   "host_permissions": [
-    "https://mozilla.github.io/*"
+    "https://mozilla.github.io/*",
+    "https://translate.googleapis.com/*"
   ],
   "mime_types_handler": {
     "application/pdf": {
