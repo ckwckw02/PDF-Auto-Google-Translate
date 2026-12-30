@@ -142,6 +142,23 @@ function makeTranslateUrl(text, language) {
   return url.toString();
 }
 
+async function resolveCreatedTabId(popup) {
+  // Chrome's windows.create() returns the window with its tabs already filled
+  // in; `populate: true` is NOT a valid createData key (only windows.get() /
+  // getAll() / getCurrent() accept it) and Chrome rejects the whole call with
+  // "Unexpected property: 'populate'". Keep a query-based fallback anyway so a
+  // missing tabs array can never lead to a fresh popup window on every select.
+  const firstTab = popup && popup.tabs ? popup.tabs[0] : null;
+  if (firstTab && typeof firstTab.id === "number") return firstTab.id;
+
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const tabs = await chrome.tabs.query({ windowId: popup.id });
+    if (tabs && tabs.length) return tabs[0].id;
+    await sleep(50);
+  }
+  return null;
+}
+
 async function openTranslatePopup(text) {
   const settings = await chrome.storage.sync.get({
     autoEnabled: true,
@@ -175,11 +192,34 @@ async function openTranslatePopup(text) {
     type: "popup",
     width: 560,
     height: 690,
-    focused: true,
-    populate: true
+    focused: true
   });
+  if (!popup || typeof popup.id !== "number") {
+    throw new Error("Chrome 無法開啟翻譯彈出視窗。");
+  }
   translateWindowId = popup.id;
-  translateTabId = popup.tabs && popup.tabs[0] ? popup.tabs[0].id : null;
+  translateTabId = await resolveCreatedTabId(popup);
+  if (translateTabId === null) {
+    // No usable tab id means the window can never be reused safely; forget it
+    // so the next selection opens a fresh window instead of targeting nothing.
+    translateWindowId = null;
+  }
+}
+
+// If the user closes the translate window (or its tab), forget about it so the
+// next selection creates a new one instead of updating a dead tab.
+if (chrome.windows.onRemoved) {
+  chrome.windows.onRemoved.addListener(closedWindowId => {
+    if (closedWindowId === translateWindowId) {
+      translateWindowId = null;
+      translateTabId = null;
+    }
+  });
+}
+if (chrome.tabs.onRemoved) {
+  chrome.tabs.onRemoved.addListener(removedTabId => {
+    if (removedTabId === translateTabId) translateTabId = null;
+  });
 }
 
 window.addEventListener("message", event => {

@@ -30,7 +30,14 @@ PDF Auto Google Translate 2.0
 2. PDF.js viewer 由 Mozilla 官方 GitHub Pages 提供，因此第一次及每次開啟 PDF 時都需要網絡連線下載 viewer 程式。PDF 檔案由本擴充功能在瀏覽器內讀取，再交給 PDF.js 在瀏覽器記憶體中處理；本擴充功能沒有將 PDF 上傳到伺服器的程式碼。由於 PDF.js 執行環境由遠端頁面提供，對高度敏感文件請先評估是否接受這種方式。
 3. 如無法載入 PDF.js，擴充功能會嘗試交回 Chrome 原生 PDF Viewer。
 4. 如要停用，前往 chrome://extensions/ 暫時關閉本擴充功能；Chrome 會改用下一個已註冊的 PDF handler。
-5. 本版本尚未在你的實際 Chrome 環境進行端到端測試。已完成 manifest JSON 及 JavaScript 語法檢查。
+5. v2.0.1 修正：選取文字時出現嘅錯誤
+   "Error in invocation of windows.create(...): Unexpected property: 'populate'"。
+   chrome.windows.create() 由 Chrome 76 起已唔受理 populate（populate 只適用於
+   windows.get()/getAll()/getCurrent()），所以之前成個 create() -call 會被 Chrome
+   直接拒絕，翻譯彈窗永遠都唔會開。而家 create() 只傳 valid 嘅 key，再用
+   chrome.tabs.query({windowId}) 攞返新開嘅分頁 ID；翻譯視窗被使用者關閉之後亦會
+   自動忘記舊視窗，下次選字會開新視窗，唔會靜靜噉失敗。
+
 
 技術
 ----
@@ -38,5 +45,6 @@ PDF Auto Google Translate 2.0
 * chrome.mimeHandler.getStreamInfo()
 * chrome.webNavigation.getAllFrames()
 * chrome.scripting.executeScript() (MAIN world)
+* chrome.windows.create() + chrome.tabs.query({windowId})
 * Mozilla PDF.js viewer
 * Google Translate popup window
